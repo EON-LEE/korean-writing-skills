@@ -18,5 +18,5 @@ jobs:
           python-version: "3.12"
       - name: Validate skill structure
         run: python scripts/validate_skill.py
-      - name: Check evaluation scorer
-        run: python -m py_compile evals/score.py
+      - name: Check evaluation cases and scoring rules
+        run: python -m unittest discover -s evals

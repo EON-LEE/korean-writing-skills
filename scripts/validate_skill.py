@@ -13,15 +13,17 @@ REPO = pathlib.Path(__file__).resolve().parent.parent
 NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 PATH_RE = re.compile(r"`((?:references|assets|scripts)/[^`\s]+)`")
 MAX_SKILL_LINES = 500
+MAX_KOREAN_BYTES = 5369  # Half of v1.1.0, including CRLF.
 
 # Expected ID sets for skills that keep numbered rules and cases.
 ID_CHECKS = {
     "korean-clear-writing": [
-        ("references/korean-writing-rules.md", r"^## (R\d{2})\b", "R", 15),
+        ("references/korean-writing-rules.md", r"^## (R\d{2})\b", "R", 17),
+        ("references/source-mapping.md", r"^\| (N\d{2}) \|", "N", 3),
         ("references/source-mapping.md", r"^\| (P\d{2}) \|", "P", 14),
         ("references/source-mapping.md", r"^\| (D\d{2}) \|", "D", 18),
         ("references/source-mapping.md", r"^\| (K\d{2}) \|", "K", 11),
-        ("assets/acceptance-cases.md", r"^\| (T\d{2}) \|", "T", None),
+        ("assets/acceptance-cases.md", r"^\| (T\d{2}) \|", "T", 34),
     ],
 }
 
@@ -66,6 +68,7 @@ def check_ids(skill_dir, errors, counts):
     for rel, pattern, prefix, expected in ID_CHECKS.get(skill_dir.name, []):
         path = skill_dir / rel
         if not path.exists():
+            errors.append(f"{rel}: required file not found")
             continue
         text = path.read_text(encoding="utf-8")
         ids = re.findall(pattern, text, flags=re.MULTILINE)
@@ -97,7 +100,9 @@ def validate(skill_dir):
             errors.append(f"{rel}: not valid UTF-8 ({exc})")
             continue
         crlf, lf = line_endings(raw)
-        if crlf and lf:
+        if skill_dir.name == "korean-clear-writing" and (lf or raw.count(b"\r") != crlf):
+            errors.append(f"{rel}: expected CRLF")
+        elif crlf and lf:
             errors.append(f"{rel}: mixed line endings (CRLF {crlf}, LF {lf})")
 
     text = skill_md.read_text(encoding="utf-8")
@@ -120,6 +125,13 @@ def validate(skill_dir):
         errors.append("SKILL.md: metadata must be a mapping")
     elif "metadata" in meta:
         counts["version"] = meta["metadata"].get("version", "-")
+
+    if skill_dir.name == "korean-clear-writing":
+        if not re.fullmatch(r"\d+\.\d+\.\d+", counts.get("version", "")):
+            errors.append("SKILL.md: metadata.version must be MAJOR.MINOR.PATCH")
+        counts["bytes"] = skill_md.stat().st_size
+        if counts["bytes"] > MAX_KOREAN_BYTES:
+            errors.append(f"SKILL.md: exceeds {MAX_KOREAN_BYTES} bytes")
 
     line_count = len(text.splitlines())
     counts["SKILL.md lines"] = line_count
