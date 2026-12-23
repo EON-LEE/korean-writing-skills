@@ -128,7 +128,7 @@ def evaluate(rows, baseline, candidate, control):
     def summary(variant):
         mine = [r for r in rows if r["variant"] == variant]
         result = {"runs": sorted({r["run"] for r in mine})}
-        for group in ("improvement", "regression", "facts", "style"):
+        for group in ("improvement", "regression", "facts", "style", "guide"):
             items = [r for r in mine if r["group"] == group]
             result[group] = [sum(1 for r in items if r["ok"]), len(items)]
         result["by_style"] = {
@@ -154,6 +154,7 @@ def evaluate(rows, baseline, candidate, control):
         "5_not_below_control": imp_pass >= plain["improvement"][0],
         "6_document_style": min(cand["by_style"].values()) >= 3
         and cand["style"][0] >= base["style"][0],
+        "7_user_guide": cand["guide"] == [10, 10],
     }
     return {"control": {control: plain}, "baseline": {baseline: base},
             "candidate": {candidate: cand}, "checks": checks,

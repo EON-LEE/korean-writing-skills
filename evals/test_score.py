@@ -17,12 +17,13 @@ class EvaluationTests(unittest.TestCase):
             for item in items:
                 self.assertNotIn(item["id"], ids)
                 ids.add(item["id"])
-                self.assertIn(item["group"], {"improvement", "regression", "facts", "style"})
+                self.assertIn(item["group"], {"improvement", "regression", "facts", "style", "guide"})
                 if "auto" in item:
                     score.auto_check(item["auto"], "", "")
 
     def test_model_gates(self):
-        def passed(base=19, candidate=20, control=20, runs=("1", "2"), critical=True, weak=False):
+        def passed(base=19, candidate=20, control=20, runs=("1", "2"), critical=True,
+                   weak=False, guide=True):
             rows = []
             for name, count in [("base", base), ("candidate", candidate), ("control", control)]:
                 for run in runs if name == "control" else ("1", "2"):
@@ -31,6 +32,9 @@ class EvaluationTests(unittest.TestCase):
                                          critical=False, ok=i + 12 * (int(run) - 1) < count))
                     rows.append(dict(variant=name, run=run, group="facts", id="fact",
                                      critical=True, ok=critical if name == "candidate" else True))
+                    for i in range(5):
+                        rows.append(dict(variant=name, run=run, group="guide", id=str(i),
+                                         critical=False, ok=guide or i != 0 or run != "2"))
                     for case in ("S1", "S2", "S3", "S4"):
                         for i in range(2):
                             ok = not (weak and case == "S3" and i == 0)
@@ -45,3 +49,4 @@ class EvaluationTests(unittest.TestCase):
         self.assertFalse(passed(runs=("1",)))
         self.assertFalse(passed(critical=False))
         self.assertFalse(passed(weak=True))
+        self.assertFalse(passed(guide=False))
