@@ -5,7 +5,7 @@
 
   python evals/score.py packet --outputs OUT --out packet.md --map map.json [--seed N]
   python evals/score.py score --outputs OUT --grades grades.json --map map.json \
-      --baseline NAME --candidate NAME [--json result.json]
+      --baseline NAME --candidate NAME --control NAME [--json result.json]
 """
 import argparse
 import json
@@ -85,11 +85,11 @@ def cmd_packet(args):
     print(f"채점 자료: {args.out} (응답 {len(mapping)}개)")
 
 
-def evaluate(rows, baseline, candidate):
+def evaluate(rows, baseline, candidate, control):
     def summary(variant):
         mine = [r for r in rows if r["variant"] == variant]
         result = {"runs": sorted({r["run"] for r in mine})}
-        for group in ("improvement", "regression"):
+        for group in ("improvement", "regression", "facts"):
             items = [r for r in mine if r["group"] == group]
             result[group] = [sum(1 for r in items if r["ok"]), len(items)]
         result["critical_failures"] = [
@@ -98,7 +98,7 @@ def evaluate(rows, baseline, candidate):
         result["missing"] = [f"{r['run']}/{r['id']}" for r in mine if r["ok"] is None]
         return result
 
-    base, cand = summary(baseline), summary(candidate)
+    base, cand, plain = map(summary, (baseline, candidate, control))
     imp_pass, imp_total = cand["improvement"]
     checks = {
         "1_candidate_no_critical_failure": not cand["critical_failures"],
@@ -106,13 +106,18 @@ def evaluate(rows, baseline, candidate):
         "3_improvement_rate_and_gain": imp_total > 0
         and imp_pass >= math.ceil(IMPROVEMENT_MIN_RATE * imp_total)
         and imp_pass > base["improvement"][0],
-        "4_no_missing_grades": not base["missing"] and not cand["missing"],
+        "4_complete": all(not s["missing"] and s["runs"] == ["1", "2"]
+                          for s in (plain, base, cand)),
+        "5_not_below_control": imp_pass >= plain["improvement"][0],
     }
-    return {"baseline": {baseline: base}, "candidate": {candidate: cand}, "checks": checks,
+    return {"control": {control: plain}, "baseline": {baseline: base},
+            "candidate": {candidate: cand}, "checks": checks,
             "passed": all(checks.values())}
 
 
 def cmd_score(args):
+    if len({args.control, args.baseline, args.candidate}) != 3:
+        raise ValueError("세 조건의 이름이 서로 달라야 합니다.")
     criteria = load_criteria()
     grades = json.loads(read(args.grades)) if args.grades else {}
     mapping = json.loads(read(args.map)) if args.map else {}
@@ -123,6 +128,8 @@ def cmd_score(args):
     for variant, run, case, path in collect(args.outputs):
         seen.add((variant, run, case))
         output, prompt = read(path), read(CASES / f"{case}.md")
+        if not output.strip():
+            raise ValueError(f"빈 응답: {path}")
         for item in criteria[case]:
             if "auto" in item:
                 ok, reason = auto_check(item["auto"], output, prompt)
@@ -132,7 +139,9 @@ def cmd_score(args):
                 if grade is None:
                     ok, reason, source = None, "채점 없음", "missing"
                 else:
-                    ok, reason, source = bool(grade["pass"]), grade.get("reason", ""), "grader"
+                    ok, reason, source = grade["pass"], grade["reason"], "grader"
+                    if not isinstance(ok, bool) or not isinstance(reason, str) or not reason.strip():
+                        raise ValueError(f"잘못된 채점: {variant}/{run}/{item['id']}")
             rows.append({"variant": variant, "run": run, "case": case, "id": item["id"],
                          "group": item["group"], "critical": item.get("critical", False),
                          "ok": ok, "reason": reason, "source": source})
@@ -146,7 +155,7 @@ def cmd_score(args):
                                      "group": item["group"], "critical": item.get("critical", False),
                                      "ok": None, "reason": "출력 없음", "source": "missing"})
 
-    result = evaluate(rows, args.baseline, args.candidate)
+    result = evaluate(rows, args.baseline, args.candidate, args.control)
     for row in rows:
         if row["ok"] is not True:
             print(f"[{'실패' if row['ok'] is False else '누락'}] {row['variant']}/{row['run']}/{row['id']}: {row['reason']}")
@@ -171,6 +180,7 @@ def main():
     score.add_argument("--map")
     score.add_argument("--baseline", required=True)
     score.add_argument("--candidate", required=True)
+    score.add_argument("--control", required=True)
     score.add_argument("--json")
     args = parser.parse_args()
     if args.command == "packet":
