@@ -1,0 +1,37 @@
+import unittest
+
+import score
+
+
+class EvaluationTests(unittest.TestCase):
+    def test_registered_cases(self):
+        criteria = score.load_criteria()
+        self.assertEqual(set(criteria), {p.stem for p in score.CASES.glob("*.md")})
+        ids = set()
+        for case, items in criteria.items():
+            self.assertTrue(score.read(score.CASES / f"{case}.md").strip())
+            for item in items:
+                self.assertNotIn(item["id"], ids)
+                ids.add(item["id"])
+                self.assertIn(item["group"], {"improvement", "regression", "facts"})
+                if "auto" in item:
+                    score.auto_check(item["auto"], "", "")
+
+    def test_model_gates(self):
+        def passed(base=19, candidate=20, control=20, runs=("1", "2"), critical=True):
+            rows = []
+            for name, count in [("base", base), ("candidate", candidate), ("control", control)]:
+                for run in runs if name == "control" else ("1", "2"):
+                    for i in range(12):
+                        rows.append(dict(variant=name, run=run, group="improvement", id=str(i),
+                                         critical=False, ok=i + 12 * (int(run) - 1) < count))
+                    rows.append(dict(variant=name, run=run, group="facts", id="fact",
+                                     critical=True, ok=critical if name == "candidate" else True))
+            return score.evaluate(rows, "base", "candidate", "control")["passed"]
+
+        self.assertTrue(passed())
+        self.assertFalse(passed(base=20))
+        self.assertFalse(passed(control=21))
+        self.assertFalse(passed(base=18, candidate=19, control=19))
+        self.assertFalse(passed(runs=("1",)))
+        self.assertFalse(passed(critical=False))
