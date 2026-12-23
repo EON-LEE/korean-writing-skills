@@ -128,9 +128,13 @@ def evaluate(rows, baseline, candidate, control):
     def summary(variant):
         mine = [r for r in rows if r["variant"] == variant]
         result = {"runs": sorted({r["run"] for r in mine})}
-        for group in ("improvement", "regression", "facts"):
+        for group in ("improvement", "regression", "facts", "style"):
             items = [r for r in mine if r["group"] == group]
             result[group] = [sum(1 for r in items if r["ok"]), len(items)]
+        result["by_style"] = {
+            case: sum(r["ok"] is True for r in mine if r["group"] == "style" and r["case"] == case)
+            for case in ("S1", "S2", "S3", "S4")
+        }
         result["critical_failures"] = [
             f"{r['run']}/{r['id']}" for r in mine if r["critical"] and r["ok"] is False
         ]
@@ -148,6 +152,8 @@ def evaluate(rows, baseline, candidate, control):
         "4_complete": all(not s["missing"] and s["runs"] == ["1", "2"]
                           for s in (plain, base, cand)),
         "5_not_below_control": imp_pass >= plain["improvement"][0],
+        "6_document_style": min(cand["by_style"].values()) >= 3
+        and cand["style"][0] >= base["style"][0],
     }
     return {"control": {control: plain}, "baseline": {baseline: base},
             "candidate": {candidate: cand}, "checks": checks,
