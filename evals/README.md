@@ -52,9 +52,14 @@ L1–L4에서 번역 투 표지와 방어 문구나 편집 메모, 굵은 라벨
 ```bash
 python evals/score.py packet --outputs OUT --out packet.md --map map.json --seed 20261223
 python evals/score.py score --outputs OUT --grades grades.json --map map.json --control NONE --baseline BASE --candidate CAND --json result.json
+python evals/score.py reader --outputs OUT --out reader.md --map reader-map.json
 ```
 
 `OUT` 아래에 `NONE`, `BASE`, `CAND` 폴더를 두고 각 폴더 아래에 `1`, `2` 폴더를 만든다. 채점자에게는 `packet.md`만 준다. `grades.json`의 형식은 `{"E1-O1":{"E1-loc":{"pass":true,"reason":"각 지적에 원문을 인용했다."}}}`와 같다. 결과는 `results/`에 요약한다.
+
+사용자에게는 `reader.md`만 보여 준다. 답을 받은 다음 `reader-map.json`에서 사례별 순서를 확인한다. 두 대응표와 원본 응답은 저장소 밖에 둔다.
+
+`score`의 `signals`는 두 회차의 가독성 응답을 모아 센 값이다. `score.py`의 정규식으로 특정 표현과 콜론을 붙인 굵은 라벨을 찾는다. 마침표, 물음표, 느낌표 뒤의 공백이나 줄바꿈에서 문장을 나누고 공백으로 어절을 센다. 제목과 목록도 포함하므로 문체에 따라 수치가 달라질 수 있다.
 
 ## 한계
 

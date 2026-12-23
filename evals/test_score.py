@@ -4,6 +4,10 @@ import score
 
 
 class EvaluationTests(unittest.TestCase):
+    def test_signals_do_not_count_plain_emphasis_as_labels(self):
+        result = score.signals(["**원인:** 확인이 필요합니다.\n**기한**: 내일", "**두 사람**이 우편을 통해 보냈습니다."])
+        self.assertEqual(result, dict(translation=1, meta=1, labels=2, words_per_sentence=3.3))
+
     def test_registered_cases(self):
         criteria = score.load_criteria()
         self.assertEqual(set(criteria), {p.stem for p in score.CASES.glob("*.md")})

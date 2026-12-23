@@ -20,6 +20,12 @@ CASES = ROOT / "cases"
 LIST_MARKER = re.compile(r"^\s*\d+[.)]\s", re.M)
 NUMBER = re.compile(r"(?<![A-Za-z0-9])\d+")
 IMPROVEMENT_MIN_RATE = 0.8
+TRANSLATION = re.compile(
+    r"에 대한|에 대하여|[을를] 통해|에 있어서|되어지|보여지|필요로 하|"
+    r"(?:진행|실시)(?:하|합|했)|것을 목표로"
+)
+META = re.compile(r"확인(?:이)? 필요|참고|단정할 수 없|제공되지 않|주요 수정 사항|수정 이유")
+LABEL = re.compile(r"\*\*[^*\n]+?(?::\*\*|\*\*:)")
 
 
 def read(path):
@@ -85,6 +91,39 @@ def cmd_packet(args):
     print(f"채점 자료: {args.out} (응답 {len(mapping)}개)")
 
 
+def readability_cases():
+    return [case for case, items in load_criteria().items()
+            if any(item["group"] == "improvement" for item in items)]
+
+
+def cmd_reader(args):
+    rng = random.Random(args.seed)
+    lines = ["# 어떤 글이 가장 읽기 편한가요?", "",
+             "사례마다 순서를 따로 섞었습니다. 요청을 읽고 A, B, C를 읽기 편한 순서로 골라 주세요. 동점도 가능합니다."]
+    mapping = {}
+    for case in readability_cases():
+        entries = [(v, read(p).strip()) for v, run, c, p in collect(args.outputs)
+                   if run == "1" and case == c]
+        if len(entries) != 3 or not all(text for _, text in entries):
+            raise ValueError(f"{case}: 1회차 응답 세 개가 필요합니다.")
+        rng.shuffle(entries)
+        lines += ["", "---", "", f"## {case}", "", read(CASES / f"{case}.md").strip()]
+        mapping[case] = {}
+        for label, (variant, text) in zip("ABC", entries):
+            mapping[case][label] = variant
+            lines += ["", f"### {case} · {label}", "", text]
+    Path(args.out).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    Path(args.map).write_text(json.dumps(mapping, indent=2), encoding="utf-8")
+
+
+def signals(texts):
+    text = "\n".join(texts)
+    sentences = [s.split() for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip()]
+    return {"translation": len(TRANSLATION.findall(text)), "meta": len(META.findall(text)),
+            "labels": len(LABEL.findall(text)),
+            "words_per_sentence": round(sum(map(len, sentences)) / len(sentences), 1)}
+
+
 def evaluate(rows, baseline, candidate, control):
     def summary(variant):
         mine = [r for r in rows if r["variant"] == variant]
@@ -125,11 +164,15 @@ def cmd_score(args):
 
     rows = []
     seen = set()
+    samples = {}
+    cases = readability_cases()
     for variant, run, case, path in collect(args.outputs):
         seen.add((variant, run, case))
         output, prompt = read(path), read(CASES / f"{case}.md")
         if not output.strip():
             raise ValueError(f"빈 응답: {path}")
+        if case in cases:
+            samples.setdefault(variant, []).append(output)
         for item in criteria[case]:
             if "auto" in item:
                 ok, reason = auto_check(item["auto"], output, prompt)
@@ -156,6 +199,7 @@ def cmd_score(args):
                                      "ok": None, "reason": "출력 없음", "source": "missing"})
 
     result = evaluate(rows, args.baseline, args.candidate, args.control)
+    result["signals"] = {v: signals(texts) for v, texts in samples.items()}
     for row in rows:
         if row["ok"] is not True:
             print(f"[{'실패' if row['ok'] is False else '누락'}] {row['variant']}/{row['run']}/{row['id']}: {row['reason']}")
@@ -174,6 +218,11 @@ def main():
     packet.add_argument("--out", required=True)
     packet.add_argument("--map", required=True)
     packet.add_argument("--seed", type=int, default=20261103)
+    reader = sub.add_parser("reader")
+    reader.add_argument("--outputs", required=True)
+    reader.add_argument("--out", required=True)
+    reader.add_argument("--map", required=True)
+    reader.add_argument("--seed", type=int)
     score = sub.add_parser("score")
     score.add_argument("--outputs", required=True)
     score.add_argument("--grades")
@@ -185,6 +234,9 @@ def main():
     args = parser.parse_args()
     if args.command == "packet":
         cmd_packet(args)
+        return 0
+    if args.command == "reader":
+        cmd_reader(args)
         return 0
     return cmd_score(args)
 
